@@ -62,25 +62,26 @@ fn generate_attested_inner(env: &mut JNIEnv, config: &JObject) -> Result<jbyteAr
 
     let keybox = keybox::parse_keybox(&params.keybox_cert_chain, &params.keybox_private_key)?;
 
-    let cert_chain = if params.attestation_challenge.is_some() {
-        let attest_ext = attestation::build_attestation_extension(&params)?;
-        // Ground truth of what the Rust forger emitted, keyed to the app. Gated on the APK debug
-        // variant so release builds never dump the extension.
+    // Always use the keybox certificate chain. Without an attestation challenge, do NOT
+    // emit the KeyDescription attestation extension (OID 1.3.6.1.4.1.11129.2.1.17) at all,
+    // but still sign the leaf with the keybox key and attach the keybox chain (certs=5).
+    let attest_ext = if params.attestation_challenge.is_some() {
+        Some(attestation::build_attestation_extension(&params)?)
+    } else {
+        None
+    };
+    if let Some(ext) = attest_ext.as_deref() {
         if params.debug_logging {
             tracing::info!(
                 uid = params.uid,
-                ext_hex = %hex_encode(&attest_ext),
+                ext_hex = %hex_encode(ext),
                 "produced attestation extension"
             );
         }
-        certbuilder::build_certificate_chain(&key_pair, Some(&attest_ext), &keybox, &params)?
     } else {
-        tracing::info!(
-            uid = params.uid,
-            "no attestation challenge, generating self-signed cert (depth 1)"
-        );
-        certbuilder::build_self_signed_cert(&key_pair, &params)?
-    };
+        tracing::info!(uid = params.uid, "no attestation challenge, keybox chain without KeyDescription extension");
+    }
+    let cert_chain = certbuilder::build_certificate_chain(&key_pair, attest_ext.as_deref(), &keybox, &params)?;
 
     let blob = assemble_result(&key_pair.private_key_pkcs8, &cert_chain);
     tracing::info!(uid = params.uid, certs = cert_chain.len(), "assembled native cert result");

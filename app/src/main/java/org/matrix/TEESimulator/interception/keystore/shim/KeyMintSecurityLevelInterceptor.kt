@@ -497,11 +497,15 @@ class KeyMintSecurityLevelInterceptor(
                         )
                     }
                     softwareOperation.onFinishCallback = {
-                        if (remaining.decrementAndGet() <= 0) {
+                        if (remaining.getAndDecrement() <= 0) {
                             cleanupKeyData(resolvedKeyId)
                             usageCounters.remove(resolvedKeyId)
                             SystemLogger.info(
                                 "Key $resolvedKeyId exhausted (USAGE_COUNT_LIMIT=$limit)."
+                            )
+                            throw android.os.ServiceSpecificException(
+                                -40,
+                                "USAGE_COUNT_LIMIT exhausted",
                             )
                         }
                     }
